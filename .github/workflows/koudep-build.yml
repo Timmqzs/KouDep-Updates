@@ -1,0 +1,39 @@
+name: Build KouDep 1.8.24
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/koudep-build.yml'
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        mc: ['1.21.11', '26.2']
+    steps:
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Fetch and verify source release
+        run: |
+          curl --fail --location --retry 2 -o source.zip https://github.com/Timmqzs/KouDep-Updates/releases/download/v1.8.24-preview.1/KouDep_1.8.24_Media_Link_HUD_Launcher_BUILD.zip
+          echo 'eb9ce98253fe52cf79985dd837260cfb98a8b0c1963b915e6d49b79b0cbc2581  source.zip' | sha256sum --check
+          unzip -q source.zip -d koudep
+      - name: Build and verify production mod
+        run: java koudep/source/LocalBuilder.java koudep/source '${{ matrix.mc }}'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: KouDep-1.8.24-MC-${{ matrix.mc }}
+          path: koudep/source/READY_JAR/*.jar
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: build-logs-${{ matrix.mc }}
+          path: koudep/source/*.log
+          if-no-files-found: ignore
