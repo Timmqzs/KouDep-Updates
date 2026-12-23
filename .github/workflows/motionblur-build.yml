@@ -1,0 +1,52 @@
+name: Build standalone KouDep Motion Blur 1.0.0
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/motionblur-build.yml']
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Verify source and build
+        run: |
+          echo '0c24959f27b8b639bf660ff227413f99f806bb6ab337298a969f80b4cee8bbb3  KouDep_MotionBlur_1.0.0_Fabric_1.21.11_Source.zip' | sha256sum -c
+          unzip -q KouDep_MotionBlur_1.0.0_Fabric_1.21.11_Source.zip -d motionblur
+          curl -fsSL --retry 2 -o gradle.zip https://services.gradle.org/distributions/gradle-9.2.1-bin.zip
+          echo '72f44c9f8ebcb1af43838f45ee5c4aa9c5444898b3468ab3f4af7b6076c5bc3f  gradle.zip' | sha256sum -c
+          unzip -q gradle.zip
+          cd motionblur
+          ../gradle-9.2.1/bin/gradle --no-daemon clean build
+          test -s build/libs/KouDep-MotionBlur-1.21.11-1.0.0.jar
+          jar tf build/libs/KouDep-MotionBlur-1.21.11-1.0.0.jar | grep -Fx 'fabric.mod.json'
+          jar tf build/libs/KouDep-MotionBlur-1.21.11-1.0.0.jar | grep -Fx 'ru/koudep/motionblur/mixin/MotionBlurMixin.class'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: KouDep-MotionBlur-Fabric-1.21.11
+          path: motionblur/build/libs/KouDep-MotionBlur-1.21.11-1.0.0.jar
+          if-no-files-found: error
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main'
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: KouDep-MotionBlur-Fabric-1.21.11
+      - name: Publish standalone prerelease (not launcher latest)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create motionblur-v1.0.0-preview.1 KouDep-MotionBlur-1.21.11-1.0.0.jar --repo Timmqzs/KouDep-Updates --target "$GITHUB_SHA" --prerelease --latest=false --title 'KouDep Motion Blur 1.0.0 — Fabric 1.21.11' --notes 'Standalone mod. Build verified; in-game compatibility not yet tested. Do not install together with KouDep Client. Requires Fabric API. Use /kmb for settings.'
