@@ -1,0 +1,56 @@
+name: Build KouDep 1.8.29 frosted HUD
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/koudep-1.8.29-build.yml']
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        mc: ['1.21.11', '26.2']
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Verify source and build
+        run: |
+          echo '7726cdb2af3f872f6d051713ef05f31cc3226ad8b79820c1c2162684a66aabf6 KouDep_1.8.29_Frosted_HUD_Launcher_BUILD.zip' | sha256sum -c
+          unzip -q KouDep_1.8.29_Frosted_HUD_Launcher_BUILD.zip -d koudep
+          java koudep/source/LocalBuilder.java koudep/source '${{ matrix.mc }}'
+          jar tf koudep/source/READY_JAR/KouDepClient-1.8.29-MC${{ matrix.mc }}.jar | grep -Fx 'assets/koudepclient/textures/gui/hud_frosted.png'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: KouDep-1.8.29-MC-${{ matrix.mc }}
+          path: koudep/source/READY_JAR/KouDepClient-1.8.29-MC${{ matrix.mc }}.jar
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: logs-${{ matrix.mc }}
+          path: koudep/source/*.log
+  preview:
+    needs: build
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main'
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: KouDep-1.8.29-MC-*
+          merge-multiple: true
+      - name: Stage clients for local signing
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create v1.8.29 KouDepClient-1.8.29-MC1.21.11.jar KouDepClient-1.8.29-MC26.2.jar --repo Timmqzs/KouDep-Updates --target "$GITHUB_SHA" --prerelease --latest=false --title 'KouDep 1.8.29 — build preview' --notes 'Compiled clients for both Minecraft versions. Not an auto-update release until signed manifest is published.'
