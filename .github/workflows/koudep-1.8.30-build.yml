@@ -1,0 +1,40 @@
+name: Build KouDep 1.8.30 IP Manager preview
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/koudep-1.8.30-build.yml']
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        mc: ['1.21.11', '26.2']
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Verify source and build
+        run: |
+          echo '7f25d1208c97af8bc6b83f5a8378e2995334063261c6ee3502e91e46ab8a5859  KouDep_1.8.30_IP_Manager_Launcher_BUILD.zip' | sha256sum -c
+          unzip -q KouDep_1.8.30_IP_Manager_Launcher_BUILD.zip -d koudep
+          java koudep/source/LocalBuilder.java koudep/source '${{ matrix.mc }}'
+          jar tf koudep/source/READY_JAR/KouDepClient-1.8.30-MC${{ matrix.mc }}.jar | grep -Fx 'ru/koudep/client/IpManager.class'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: KouDep-1.8.30-MC-${{ matrix.mc }}
+          path: koudep/source/READY_JAR/KouDepClient-1.8.30-MC${{ matrix.mc }}.jar
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: logs-${{ matrix.mc }}
+          path: koudep/source/*.log
