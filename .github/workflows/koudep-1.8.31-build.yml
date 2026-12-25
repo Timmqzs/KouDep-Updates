@@ -1,0 +1,90 @@
+name: Build and verify KouDep 1.8.31 Alt Manager
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/koudep-1.8.31-build.yml']
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        mc: ['1.21.11', '26.2']
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Verify source and build
+        run: |
+          echo 'e8b441079dde7800d7312feae015d5d2e76203d0a6610a6db1c10330b10d829b  KouDep_1.8.31_Alt_Manager_Launcher_BUILD.zip' | sha256sum -c
+          unzip -q KouDep_1.8.31_Alt_Manager_Launcher_BUILD.zip -d koudep
+          java koudep/source/LocalBuilder.java koudep/source '${{ matrix.mc }}'
+      - name: Test offline name policy and JAR
+        env:
+          MC: ${{ matrix.mc }}
+        run: |
+          set -e
+          JAR="koudep/source/READY_JAR/KouDepClient-1.8.31-MC$MC.jar"
+          cat > OfflineNamesCheck.java <<'JAVA'
+          import ru.koudep.client.OfflineNames;
+          class OfflineNamesCheck {
+            public static void main(String[] args) {
+              if(!OfflineNames.valid("Timur_123")||OfflineNames.valid("ab")||OfflineNames.valid("bad name")||OfflineNames.valid("abcdefghijklmnopq")||OfflineNames.valid(null)||!OfflineNames.uuid("Steve").toString().equals("5627dd98-e6be-3c21-b8a8-e92344183641")) throw new AssertionError("offline identity");
+              System.out.println("Offline nickname and UUID tests passed");
+            }
+          }
+          JAVA
+          java --class-path "$JAR" OfflineNamesCheck.java
+          python3 - <<'PY'
+          import os,json,zipfile,io,hashlib
+          mc=os.environ['MC']; p=f'koudep/source/READY_JAR/KouDepClient-1.8.31-MC{mc}.jar'
+          with zipfile.ZipFile(p) as z:
+              assert z.testzip() is None
+              m=json.loads(z.read('fabric.mod.json'))
+              assert m['version']=='1.8.31' and m['depends']['minecraft']==mc
+              for c in ('OfflineAltManager','OfflineNames','AltManagerScreen','mixin/OfflineSessionMixin','mixin/AltConnectMixin'):
+                  assert 'ru/koudep/client/'+c+'.class' in z.namelist(),c
+              cfg=json.loads(z.read('koudep-network.mixins.json'))
+              assert cfg['required'] and set(cfg['client'])=={'IpRouteMixin','IpStatusMixin','OfflineSessionMixin','AltConnectMixin'}
+              inner=set()
+              for j in m.get('jars',[]):
+                  with zipfile.ZipFile(io.BytesIO(z.read(j['file']))) as a:
+                      assert a.testzip() is None
+                      inner.update(a.namelist())
+              assert 'io/netty/handler/proxy/Socks5ProxyHandler.class' in inner
+          print(p,hashlib.sha256(open(p,'rb').read()).hexdigest())
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: KouDep-1.8.31-MC-${{ matrix.mc }}
+          path: koudep/source/READY_JAR/KouDepClient-1.8.31-MC${{ matrix.mc }}.jar
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: logs-${{ matrix.mc }}
+          path: koudep/source/*.log
+  stage:
+    needs: build
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main'
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: KouDep-1.8.31-MC-*
+          merge-multiple: true
+      - name: Stage verified binaries for signing
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create v1.8.31 KouDepClient-1.8.31-MC1.21.11.jar KouDepClient-1.8.31-MC26.2.jar --repo Timmqzs/KouDep-Updates --target "$GITHUB_SHA" --prerelease --latest=false --title 'KouDep 1.8.31 — Alt Manager' --notes 'Compiled and checked. Local-world nickname profiles only. Original identity is restored before network play. Live game test pending; signed manifest pending.'
