@@ -1,0 +1,49 @@
+name: Stage verified KouDep 1.8.30 binaries
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/koudep-1.8.30-stage.yml']
+permissions:
+  actions: read
+  contents: write
+jobs:
+  stage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: 51772641807
+          pattern: KouDep-1.8.30-MC-*
+          merge-multiple: true
+      - name: Validate binaries and metadata
+        run: |
+          python3 - <<'PY'
+          import json, zipfile, io, hashlib
+          for mc in ('1.21.11','26.2'):
+              p=f'KouDepClient-1.8.30-MC{mc}.jar'
+              with zipfile.ZipFile(p) as z:
+                  assert z.testzip() is None
+                  m=json.loads(z.read('fabric.mod.json'))
+                  assert m['id']=='koudepclient' and m['version']=='1.8.30' and m['depends']['minecraft']==mc
+                  for c in ('IpManager','IpManagerScreen','mixin/IpRouteMixin','mixin/IpStatusMixin'):
+                      assert 'ru/koudep/client/'+c+'.class' in z.namelist(), c
+                  assert 'koudep-network.mixins.json' in m['mixins']
+                  cfg=json.loads(z.read('koudep-network.mixins.json'))
+                  assert cfg['required'] and set(cfg['client'])=={'IpRouteMixin','IpStatusMixin'}
+                  names=set()
+                  for j in m.get('jars',[]):
+                      with zipfile.ZipFile(io.BytesIO(z.read(j['file']))) as nested:
+                          assert nested.testzip() is None
+                          names.update(nested.namelist())
+                  assert 'io/netty/handler/proxy/Socks5ProxyHandler.class' in names
+                  assert 'io/netty/handler/codec/socksx/v5/Socks5InitialRequest.class' in names
+              print(p, hashlib.sha256(open(p,'rb').read()).hexdigest())
+          PY
+      - name: Stage assets (not latest, no signing key in CI)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create v1.8.30 KouDepClient-1.8.30-MC1.21.11.jar KouDepClient-1.8.30-MC26.2.jar --repo Timmqzs/KouDep-Updates --target 5942d3429ebad43a0e7c9af47edb0c18b70908c7 --prerelease --latest=false --title 'KouDep 1.8.30 — IP Manager' --notes 'Compiled and structurally verified for both versions. Live game test pending. Direct mode remains default. No signed manifest yet.'
