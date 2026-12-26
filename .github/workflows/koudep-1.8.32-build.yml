@@ -1,0 +1,81 @@
+name: Build and verify KouDep 1.8.32 Ping Booster
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/koudep-1.8.32-build.yml']
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        mc: ['1.21.11', '26.2']
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Verify source and build
+        run: |
+          echo '77598bd7ce740f6696393e9b6198b5ee4747457827f1964419b310d5b5c8e322  KouDep_1.8.32_Ping_Booster_Launcher_BUILD.zip' | sha256sum -c
+          unzip -q KouDep_1.8.32_Ping_Booster_Launcher_BUILD.zip -d koudep
+          java koudep/source/LocalBuilder.java koudep/source '${{ matrix.mc }}'
+      - name: Test Ping Booster and validate JAR
+        env:
+          MC: ${{ matrix.mc }}
+        run: |
+          set -e
+          JAR="koudep/source/READY_JAR/KouDepClient-1.8.32-MC$MC.jar"
+          java --class-path "$JAR" koudep/tests/PingBoosterCheck.java
+          python3 - <<'PY'
+          import os,json,zipfile,io,hashlib
+          mc=os.environ['MC']; p=f'koudep/source/READY_JAR/KouDepClient-1.8.32-MC{mc}.jar'
+          with zipfile.ZipFile(p) as z:
+              assert z.testzip() is None
+              m=json.loads(z.read('fabric.mod.json'))
+              assert m['version']=='1.8.32' and m['depends']['minecraft']==mc
+              for c in ('PingBooster','OrbitDns','OfflineAltManager','OfflineNames','AltManagerScreen','mixin/OrbitDnsMixin','mixin/OfflineSessionMixin','mixin/AltConnectMixin'):
+                  assert 'ru/koudep/client/'+c+'.class' in z.namelist(),c
+              cfg=json.loads(z.read('koudep-network.mixins.json'))
+              assert cfg['required'] and set(cfg['client'])=={'IpRouteMixin','IpStatusMixin','OfflineSessionMixin','AltConnectMixin'}
+              inner=set()
+              for j in m.get('jars',[]):
+                  with zipfile.ZipFile(io.BytesIO(z.read(j['file']))) as a:
+                      assert a.testzip() is None
+                      inner.update(a.namelist())
+              assert 'io/netty/handler/proxy/Socks5ProxyHandler.class' in inner
+          print(p,hashlib.sha256(open(p,'rb').read()).hexdigest())
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: KouDep-1.8.32-MC-${{ matrix.mc }}
+          path: koudep/source/READY_JAR/KouDepClient-1.8.32-MC${{ matrix.mc }}.jar
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: logs-${{ matrix.mc }}
+          path: koudep/source/*.log
+  stage:
+    needs: build
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main'
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: KouDep-1.8.32-MC-*
+          merge-multiple: true
+      - name: Stage verified binaries for signing
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create v1.8.32 KouDepClient-1.8.32-MC1.21.11.jar KouDepClient-1.8.32-MC26.2.jar --repo Timmqzs/KouDep-Updates --target "$GITHUB_SHA" --prerelease --latest=false --title 'KouDep 1.8.32 — Ping Booster' --notes 'Opt-in adaptive DNS and real latency diagnostics. No automatic VPN or proxy switching. Live game test pending; signed manifest pending.'
