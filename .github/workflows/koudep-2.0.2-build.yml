@@ -1,0 +1,85 @@
+name: Build and verify KouDep 2.0.2 HUD Touch and Utilities
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/koudep-2.0.2-build.yml']
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        mc: ['1.21.11', '26.2']
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - name: Verify source and build
+        run: |
+          echo '53ebcf67cb033dbae144cf5c7a100013b1dfbd7f07cc2b1c21b2d78c8c801377  KouDep_2.0.2_HUD_Touch_Utilities_BUILD.zip' | sha256sum -c
+          unzip -q KouDep_2.0.2_HUD_Touch_Utilities_BUILD.zip -d koudep
+          java koudep/source/LocalBuilder.java koudep/source '${{ matrix.mc }}'
+      - name: Test Ping Booster and validate JAR
+        env:
+          MC: ${{ matrix.mc }}
+        run: |
+          set -e
+          JAR="koudep/source/READY_JAR/KouDepClient-2.0.2-MC$MC.jar"
+          java --class-path "$JAR" koudep/tests/PingBoosterCheck.java
+          java --class-path "$JAR" koudep/tests/PingReconnectCheck.java
+          java --class-path "$JAR" koudep/tests/Core20Check.java
+          python3 - <<'PY'
+          import os,json,zipfile,io,hashlib
+          mc=os.environ['MC']; p=f'koudep/source/READY_JAR/KouDepClient-2.0.2-MC{mc}.jar'
+          with zipfile.ZipFile(p) as z:
+              assert z.testzip() is None
+              m=json.loads(z.read('fabric.mod.json'))
+              assert m['version']=='2.0.2' and m['depends']['minecraft']==mc
+              for c in ('HudBackdrop','ScreenVisuals','UtilityActions','TouchModuleScreen','mixin/HudBackdropMixin','HudSkin','VoiceCommand','VoiceHelper','ClientNotifications','PingBooster','PingReconnect','PingBoosterConnectScreen','OrbitDns','OfflineAltManager','OfflineNames','AltManagerScreen','mixin/OrbitDnsMixin','mixin/OfflineSessionMixin','mixin/AltConnectMixin'):
+                  assert 'ru/koudep/client/'+c+'.class' in z.namelist(),c
+              assert 'assets/koudepclient/shaders/post/hud_backdrop.fsh' in z.namelist()
+              assert len(json.loads(z.read('assets/koudepclient/post_effect/hud_backdrop.json'))['passes'][0]['uniforms']['KouDepHUD'])==65
+              cfg=json.loads(z.read('koudep-network.mixins.json'))
+              assert cfg['required'] and set(cfg['client'])=={'IpRouteMixin','IpStatusMixin','OfflineSessionMixin','AltConnectMixin'}
+              inner=set()
+              for j in m.get('jars',[]):
+                  with zipfile.ZipFile(io.BytesIO(z.read(j['file']))) as a:
+                      assert a.testzip() is None
+                      inner.update(a.namelist())
+              assert 'io/netty/handler/proxy/Socks5ProxyHandler.class' in inner
+          print(p,hashlib.sha256(open(p,'rb').read()).hexdigest())
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: KouDep-2.0.2-MC-${{ matrix.mc }}
+          path: koudep/source/READY_JAR/KouDepClient-2.0.2-MC${{ matrix.mc }}.jar
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: logs-${{ matrix.mc }}
+          path: koudep/source/*.log
+  stage:
+    needs: build
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main'
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: KouDep-2.0.2-MC-*
+          merge-multiple: true
+      - name: Stage verified binaries for signing
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create v2.0.2 KouDepClient-2.0.2-MC1.21.11.jar KouDepClient-2.0.2-MC26.2.jar --repo Timmqzs/KouDep-Updates --target "$GITHUB_SHA" --prerelease --latest=false --title 'KouDep 2.0.2 — Visuals & Utilities' --notes 'Nine HUD skins, masked backdrop blur, touch layout, five visual effects and five utility actions; five extra HUD widgets removed. Live GPU and mobile runtime testing pending. Signed update pending.'
