@@ -24,8 +24,8 @@ jobs:
           java-version: '25'
       - name: Verify source and build
         run: |
-          echo '27d23896d867044c186dc4e8bd3ae5f8d6eeddbe99b819397c75a899f216fe00  KouDep_2.0.1_HUD_Touch_BUILD.zip' | sha256sum -c
-          unzip -q KouDep_2.0.1_HUD_Touch_BUILD.zip -d koudep
+          echo 'a9adf313a087d1537b5476a1cae4b101db99a32fd177e161d86842923a1ac873  KouDep_2.0.1_HUD_Touch_FIXED_BUILD.zip' | sha256sum -c
+          unzip -q KouDep_2.0.1_HUD_Touch_FIXED_BUILD.zip -d koudep
           java koudep/source/LocalBuilder.java koudep/source '${{ matrix.mc }}'
       - name: Test Ping Booster and validate JAR
         env:
