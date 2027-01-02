@@ -24,8 +24,8 @@ jobs:
           java-version: '25'
       - name: Verify source and build
         run: |
-          echo '64128d343e40751b8f06077ac7e855c8adf2c1dadbc18398cc4c912a2b2f2dbc  KouDep_2.0.4_Menu_Hover_BUILD.zip' | sha256sum -c
-          unzip -q KouDep_2.0.4_Menu_Hover_BUILD.zip -d koudep
+          echo 'd9de365fb890466625a42f379d41a1b9ce234d4cb5ba47982494b2ad6a1a2207  KouDep_2.0.4_Menu_Hover_FIXED_BUILD.zip' | sha256sum -c
+          unzip -q KouDep_2.0.4_Menu_Hover_FIXED_BUILD.zip -d koudep
           java koudep/source/LocalBuilder.java koudep/source '${{ matrix.mc }}'
       - name: Test Ping Booster and validate JAR
         env:
